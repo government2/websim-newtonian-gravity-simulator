@@ -4,14 +4,34 @@ body, html {
     width: 100%;
     height: 100%;
     overflow: hidden;
-    background-color: #1a0b2e; /* Deep Purple */
+    background-color: #0b021a; /* Deep Space Purple */
     font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
     color: white;
+}
+
+#stars-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: -1;
+    background-image: 
+        radial-gradient(1px 1px at 25px 35px, #fff, rgba(0,0,0,0)),
+        radial-gradient(1px 1px at 50px 70px, #fff, rgba(0,0,0,0)),
+        radial-gradient(1.5px 1.5px at 90px 40px, #fff, rgba(0,0,0,0)),
+        radial-gradient(1px 1px at 130px 80px, #fff, rgba(0,0,0,0)),
+        radial-gradient(1px 1px at 160px 120px, #fff, rgba(0,0,0,0)),
+        radial-gradient(1.5px 1.5px at 190px 20px, #fff, rgba(0,0,0,0));
+    background-size: 250px 250px;
+    opacity: 0.4;
 }
 
 #sim-canvas {
     display: block;
     cursor: crosshair;
+    background-color: transparent !important;
 }
 
 #ui-container {

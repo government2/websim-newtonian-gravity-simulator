@@ -58,8 +58,9 @@ const render = Render.create({
         width: window.innerWidth,
         height: window.innerHeight,
         wireframes: false,
-        background: config.background,
-        pixelRatio: window.devicePixelRatio
+        background: 'transparent',
+        pixelRatio: window.devicePixelRatio,
+        hasBounds: true
     }
 });
 
@@ -136,6 +137,7 @@ function updateView() {
     render.bounds.max.x = cameraOffset.x + (render.options.width / 2) * (1 + 1 / zoomLevel);
     render.bounds.min.y = cameraOffset.y + (render.options.height / 2) * (1 - 1 / zoomLevel);
     render.bounds.max.y = cameraOffset.y + (render.options.height / 2) * (1 + 1 / zoomLevel);
+    updateStars();
 }
 
 // Spawning Logic
@@ -157,6 +159,14 @@ function spawnObject(worldPos, velocity = { x: 0, y: 0 }) {
         playSound('launch', 0.4);
     } else {
         playSound('click', 0.3);
+    }
+}
+
+// Update stars based on camera (parallax effect)
+function updateStars() {
+    const stars = document.getElementById('stars-overlay');
+    if (stars) {
+        stars.style.backgroundPosition = `${-cameraOffset.x * 0.1}px ${-cameraOffset.y * 0.1}px`;
     }
 }
 
