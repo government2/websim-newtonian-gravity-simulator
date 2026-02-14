@@ -41,6 +41,7 @@ const config = {
 let currentShape = 'circle';
 let spawnSize = 20;
 let gConstant = 1;
+let orbitMode = false;
 let zoomLevel = 1;
 let cameraOffset = { x: 0, y: 0 };
 let mouseWorldPos = { x: 0, y: 0 };
@@ -140,6 +141,13 @@ gSlider.addEventListener('input', (e) => {
     gConstant = parseFloat(e.target.value);
 });
 
+const orbitToggle = document.getElementById('orbit-toggle');
+orbitToggle.addEventListener('click', () => {
+    orbitMode = !orbitMode;
+    orbitToggle.classList.toggle('active', orbitMode);
+    orbitToggle.textContent = `Orbit Mode: ${orbitMode ? 'ON' : 'OFF'}`;
+});
+
 document.getElementById('clear-btn').addEventListener('click', () => {
     Composite.clear(engine.world, false);
 });
@@ -167,8 +175,44 @@ function updateView() {
 }
 
 // Spawning Logic
+function getOrbitVelocity(pos) {
+    const bodies = Composite.allBodies(engine.world);
+    if (bodies.length === 0) return { x: 0, y: 0 };
+
+    let strongestBody = null;
+    let maxForce = -1;
+
+    bodies.forEach(body => {
+        const distSq = Vector.magnitudeSquared(Vector.sub(body.position, pos));
+        if (distSq < 100) return;
+        const force = body.mass / distSq;
+        if (force > maxForce) {
+            maxForce = force;
+            strongestBody = body;
+        }
+    });
+
+    if (!strongestBody) return { x: 0, y: 0 };
+
+    const diff = Vector.sub(pos, strongestBody.position);
+    const dist = Vector.magnitude(diff);
+    const G = gConstant * 0.005;
+    
+    // v = sqrt(G * M / r)
+    const speed = Math.sqrt((G * strongestBody.mass) / dist);
+    
+    // Perpendicular vector for orbit
+    const orbitVec = Vector.normalise({ x: -diff.y, y: diff.x });
+    return Vector.mult(orbitVec, speed);
+}
+
 function spawnObject(worldPos, velocity = { x: 0, y: 0 }) {
     if (audioCtx.state === 'suspended') audioCtx.resume();
+
+    // Override velocity if orbit mode is on and no drag velocity was provided
+    if (orbitMode && velocity.x === 0 && velocity.y === 0) {
+        velocity = getOrbitVelocity(worldPos);
+    }
     
     const newBodies = config.spawnShapes[currentShape](worldPos.x, worldPos.y, spawnSize);
     const hue = Math.random() * 360;
@@ -268,9 +312,49 @@ canvas.addEventListener('wheel', (e) => {
 
 // Custom Trajectory Preview Rendering
 Events.on(render, 'afterRender', () => {
-    if (!dragStartPos) return;
-
     const ctx = render.context;
+
+    if (orbitMode && !dragStartPos) {
+        const v = getOrbitVelocity(mouseWorldPos);
+        if (v.x !== 0 || v.y !== 0) {
+            const bodies = Composite.allBodies(engine.world);
+            let targetBody = null;
+            let maxForce = -1;
+            bodies.forEach(b => {
+                const dSq = Vector.magnitudeSquared(Vector.sub(b.position, mouseWorldPos));
+                const f = b.mass / dSq;
+                if (f > maxForce) { maxForce = f; targetBody = b; }
+            });
+
+            if (targetBody) {
+                const dist = Vector.magnitude(Vector.sub(mouseWorldPos, targetBody.position));
+                const screenCenter = {
+                    x: (targetBody.position.x - cameraOffset.x - render.options.width / 2) * zoomLevel + render.options.width / 2,
+                    y: (targetBody.position.y - cameraOffset.y - render.options.height / 2) * zoomLevel + render.options.height / 2
+                };
+                
+                ctx.beginPath();
+                ctx.arc(screenCenter.x, screenCenter.y, dist * zoomLevel, 0, Math.PI * 2);
+                ctx.strokeStyle = 'rgba(76, 175, 80, 0.4)';
+                ctx.setLineDash([10, 10]);
+                ctx.stroke();
+                ctx.setLineDash([]);
+
+                // Draw velocity vector preview
+                const startScreen = {
+                    x: (mouseWorldPos.x - cameraOffset.x - render.options.width / 2) * zoomLevel + render.options.width / 2,
+                    y: (mouseWorldPos.y - cameraOffset.y - render.options.height / 2) * zoomLevel + render.options.height / 2
+                };
+                ctx.beginPath();
+                ctx.moveTo(startScreen.x, startScreen.y);
+                ctx.lineTo(startScreen.x + v.x * 20 * zoomLevel, startScreen.y + v.y * 20 * zoomLevel);
+                ctx.strokeStyle = '#4caf50';
+                ctx.stroke();
+            }
+        }
+    }
+
+    if (!dragStartPos) return;
     const currentMouseScreen = { 
         x: (mouseWorldPos.x - cameraOffset.x - render.options.width / 2) * zoomLevel + render.options.width / 2,
         y: (mouseWorldPos.y - cameraOffset.y - render.options.height / 2) * zoomLevel + render.options.height / 2

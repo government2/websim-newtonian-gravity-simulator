@@ -104,7 +104,7 @@ input[type="range"] {
     margin-top: 10px;
 }
 
-button#clear-btn, button#reset-cam-btn {
+button#clear-btn, button#reset-cam-btn, .mode-btn {
     background: rgba(255, 50, 50, 0.2);
     border: 1px solid rgba(255, 50, 50, 0.4);
     color: #ff8a8a;
@@ -112,6 +112,20 @@ button#clear-btn, button#reset-cam-btn {
     border-radius: 6px;
     cursor: pointer;
     font-weight: bold;
+    width: 100%;
+    margin-bottom: 5px;
+}
+
+.mode-btn {
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    color: white;
+}
+
+.mode-btn.active {
+    background: #4caf50;
+    border-color: #81c784;
+    color: white;
 }
 
 button#reset-cam-btn {
