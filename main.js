@@ -1,0 +1,291 @@
+import Matter from 'matter-js';
+
+const { Engine, Render, Runner, Bodies, Composite, Body, Vector, Events } = Matter;
+
+// Configuration & State
+const config = {
+    background: '#1a0b2e',
+    spawnShapes: {
+        circle: (x, y, r) => Bodies.circle(x, y, r, { frictionAir: 0, restitution: 0.6, density: 0.001 * r }),
+        square: (x, y, s) => Bodies.rectangle(x, y, s * 2, s * 2, { frictionAir: 0, restitution: 0.6, density: 0.001 * s }),
+        triangle: (x, y, s) => Bodies.polygon(x, y, 3, s * 1.5, { frictionAir: 0, restitution: 0.6, density: 0.001 * s })
+    }
+};
+
+let currentShape = 'circle';
+let spawnSize = 20;
+let gConstant = 1;
+let zoomLevel = 1;
+let cameraOffset = { x: 0, y: 0 };
+let mouseWorldPos = { x: 0, y: 0 };
+let dragStartPos = null;
+let isRightClickPanning = false;
+
+// Audio Context Setup
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+const sounds = {};
+
+async function loadSound(name, url) {
+    try {
+        const response = await fetch(url);
+        const arrayBuffer = await response.arrayBuffer();
+        sounds[name] = await audioCtx.decodeAudioData(arrayBuffer);
+    } catch (e) {
+        console.error("Failed to load sound:", name, e);
+    }
+}
+
+function playSound(name, volume = 0.5, loop = false) {
+    if (!sounds[name] || audioCtx.state === 'suspended') return;
+    const source = audioCtx.createBufferSource();
+    source.buffer = sounds[name];
+    const gainNode = audioCtx.createGain();
+    gainNode.gain.value = volume;
+    source.connect(gainNode);
+    gainNode.connect(audioCtx.destination);
+    source.loop = loop;
+    source.start(0);
+    return source;
+}
+
+// Initialization
+const canvas = document.getElementById('sim-canvas');
+const engine = Engine.create({ gravity: { x: 0, y: 0 } });
+const render = Render.create({
+    canvas: canvas,
+    engine: engine,
+    options: {
+        width: window.innerWidth,
+        height: window.innerHeight,
+        wireframes: false,
+        background: config.background,
+        pixelRatio: window.devicePixelRatio
+    }
+});
+
+const runner = Runner.create();
+Runner.run(runner, engine);
+Render.run(render);
+
+// Gravity Logic
+Events.on(engine, 'beforeUpdate', () => {
+    const bodies = Composite.allBodies(engine.world);
+    const G = gConstant * 0.005; // Scaling factor for G
+
+    for (let i = 0; i < bodies.length; i++) {
+        for (let j = i + 1; j < bodies.length; j++) {
+            const bA = bodies[i];
+            const bB = bodies[j];
+            
+            const delta = Vector.sub(bB.position, bA.position);
+            const distanceSq = Vector.magnitudeSquared(delta);
+            const distance = Math.sqrt(distanceSq);
+
+            if (distance < 5) continue; // Prevent singularity
+
+            const forceMagnitude = G * (bA.mass * bB.mass) / distanceSq;
+            const force = Vector.mult(Vector.normalise(delta), forceMagnitude);
+
+            Body.applyForce(bA, bA.position, force);
+            Body.applyForce(bB, bB.position, Vector.neg(force));
+        }
+    }
+});
+
+// UI Event Listeners
+document.querySelectorAll('.shape-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+        document.querySelectorAll('.shape-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentShape = btn.dataset.shape;
+    });
+});
+
+const sizeSlider = document.getElementById('size-slider');
+const sizeValue = document.getElementById('size-value');
+sizeSlider.addEventListener('input', (e) => {
+    spawnSize = parseInt(e.target.value);
+    sizeValue.textContent = spawnSize;
+});
+
+const gSlider = document.getElementById('g-slider');
+gSlider.addEventListener('input', (e) => {
+    gConstant = parseFloat(e.target.value);
+});
+
+document.getElementById('clear-btn').addEventListener('click', () => {
+    Composite.clear(engine.world, false);
+});
+
+document.getElementById('reset-cam-btn').addEventListener('click', () => {
+    zoomLevel = 1;
+    cameraOffset = { x: 0, y: 0 };
+    updateView();
+});
+
+// Coordinate Transformations
+function screenToWorld(x, y) {
+    return {
+        x: (x - render.options.width / 2) / zoomLevel + cameraOffset.x + render.options.width / 2,
+        y: (y - render.options.height / 2) / zoomLevel + cameraOffset.y + render.options.height / 2
+    };
+}
+
+function updateView() {
+    render.bounds.min.x = cameraOffset.x + (render.options.width / 2) * (1 - 1 / zoomLevel);
+    render.bounds.max.x = cameraOffset.x + (render.options.width / 2) * (1 + 1 / zoomLevel);
+    render.bounds.min.y = cameraOffset.y + (render.options.height / 2) * (1 - 1 / zoomLevel);
+    render.bounds.max.y = cameraOffset.y + (render.options.height / 2) * (1 + 1 / zoomLevel);
+}
+
+// Spawning Logic
+function spawnObject(worldPos, velocity = { x: 0, y: 0 }) {
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    
+    const body = config.spawnShapes[currentShape](worldPos.x, worldPos.y, spawnSize);
+    Body.setVelocity(body, velocity);
+    
+    // Aesthetic: give random color
+    const hue = Math.random() * 360;
+    body.render.fillStyle = `hsla(${hue}, 70%, 60%, 0.8)`;
+    body.render.strokeStyle = `hsla(${hue}, 70%, 80%, 1)`;
+    body.render.lineWidth = 2;
+
+    Composite.add(engine.world, body);
+    
+    if (Vector.magnitude(velocity) > 0.1) {
+        playSound('launch', 0.4);
+    } else {
+        playSound('click', 0.3);
+    }
+}
+
+// Input Handling
+window.addEventListener('keydown', (e) => {
+    if (e.key.toLowerCase() === 'f') {
+        spawnObject(mouseWorldPos);
+    }
+});
+
+canvas.addEventListener('mousedown', (e) => {
+    if (e.button === 0) { // Left Click
+        dragStartPos = { x: e.clientX, y: e.clientY };
+    } else if (e.button === 2) { // Right Click
+        isRightClickPanning = true;
+    }
+});
+
+window.addEventListener('mousemove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const screenX = e.clientX - rect.left;
+    const screenY = e.clientY - rect.top;
+    mouseWorldPos = screenToWorld(screenX, screenY);
+
+    if (isRightClickPanning) {
+        cameraOffset.x -= e.movementX / zoomLevel;
+        cameraOffset.y -= e.movementY / zoomLevel;
+        updateView();
+    }
+});
+
+window.addEventListener('mouseup', (e) => {
+    if (e.button === 0 && dragStartPos) {
+        const dragEndPos = { x: e.clientX, y: e.clientY };
+        const dx = (dragStartPos.x - dragEndPos.x) / zoomLevel;
+        const dy = (dragStartPos.y - dragEndPos.y) / zoomLevel;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        
+        const worldStart = screenToWorld(dragStartPos.x, dragStartPos.y);
+        
+        if (dist > 10) {
+            // Launch mode: Vector from end to start (inverse of drag)
+            const velocity = { x: dx * 0.05, y: dy * 0.05 };
+            spawnObject(worldStart, velocity);
+        } else {
+            // Simple click spawn
+            spawnObject(worldStart);
+        }
+        dragStartPos = null;
+    }
+    if (e.button === 2) {
+        isRightClickPanning = false;
+    }
+});
+
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const zoomFactor = 1.1;
+    if (e.deltaY < 0) {
+        zoomLevel *= zoomFactor;
+    } else {
+        zoomLevel /= zoomFactor;
+    }
+    // Clamp zoom
+    zoomLevel = Math.max(0.01, Math.min(zoomLevel, 10));
+    updateView();
+}, { passive: false });
+
+// Custom Trajectory Preview Rendering
+Events.on(render, 'afterRender', () => {
+    if (!dragStartPos) return;
+
+    const ctx = render.context;
+    const currentMouseScreen = { 
+        x: (mouseWorldPos.x - cameraOffset.x - render.options.width / 2) * zoomLevel + render.options.width / 2,
+        y: (mouseWorldPos.y - cameraOffset.y - render.options.height / 2) * zoomLevel + render.options.height / 2
+    };
+    
+    // Find screen position of drag start
+    const startScreen = {
+        x: (screenToWorld(dragStartPos.x, dragStartPos.y).x - cameraOffset.x - render.options.width / 2) * zoomLevel + render.options.width / 2,
+        y: (screenToWorld(dragStartPos.x, dragStartPos.y).y - cameraOffset.y - render.options.height / 2) * zoomLevel + render.options.height / 2
+    };
+
+    const dx = startScreen.x - currentMouseScreen.x;
+    const dy = startScreen.y - currentMouseScreen.y;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+
+    if (dist > 10) {
+        ctx.beginPath();
+        ctx.moveTo(startScreen.x, startScreen.y);
+        ctx.lineTo(startScreen.x + dx, startScreen.y + dy);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+        ctx.setLineDash([5, 5]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        
+        // Draw an arrowhead or circle at velocity end
+        ctx.beginPath();
+        ctx.arc(startScreen.x + dx, startScreen.y + dy, 5, 0, Math.PI * 2);
+        ctx.fillStyle = 'white';
+        ctx.fill();
+    }
+});
+
+// Resize Handling
+window.addEventListener('resize', () => {
+    render.options.width = window.innerWidth;
+    render.options.height = window.innerHeight;
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    updateView();
+});
+
+// Initial Load
+Promise.all([
+    loadSound('click', '/click_sfx.mp3'),
+    loadSound('launch', '/launch_sfx.mp3'),
+    loadSound('hum', '/background_hum.mp3')
+]).then(() => {
+    // Hum starts on interaction
+    window.addEventListener('mousedown', () => {
+        if (!sounds.humStarted) {
+            playSound('hum', 0.1, true);
+            sounds.humStarted = true;
+        }
+    }, { once: true });
+});
+
+updateView();
