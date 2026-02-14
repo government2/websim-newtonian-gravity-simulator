@@ -17,7 +17,7 @@ const config = {
                 const angle = Math.random() * Math.PI * 2;
                 const dist = Math.sqrt(Math.random()) * dotSize * 4;
                 dots.push(Bodies.circle(x + Math.cos(angle) * dist, y + Math.sin(angle) * dist, dotSize, { 
-                    frictionAir: 0, restitution: 0.4, density: 0.05 
+                    frictionAir: 0, friction: 0.1, restitution: 0.4, density: 0.05 
                 }));
             }
             return dots;
@@ -30,7 +30,7 @@ const config = {
                 const angle = Math.random() * Math.PI * 2;
                 const dist = Math.sqrt(Math.random()) * dotSize * 2;
                 dots.push(Bodies.circle(x + Math.cos(angle) * dist, y + Math.sin(angle) * dist, dotSize, { 
-                    frictionAir: 0, restitution: 0.4, density: 0.05 
+                    frictionAir: 0, friction: 0.1, restitution: 0.4, density: 0.05 
                 }));
             }
             return dots;
@@ -101,6 +101,19 @@ Events.on(engine, 'beforeUpdate', () => {
     const G = gConstant * 0.005; // Scaling factor for G
 
     for (let i = 0; i < bodies.length; i++) {
+        const bA = bodies[i];
+        
+        // Handle Plasma State Decay
+        if (bA.plasmaTicks > 0) {
+            bA.plasmaTicks--;
+            if (bA.plasmaTicks === 0) {
+                // Revert to solid properties
+                bA.friction = bA.originalFriction || 0.1;
+                bA.render.fillStyle = bA.originalColor;
+                bA.render.shadowBlur = 0;
+            }
+        }
+
         for (let j = i + 1; j < bodies.length; j++) {
             const bA = bodies[i];
             const bB = bodies[j];
@@ -220,8 +233,14 @@ function spawnObject(worldPos, velocity = { x: 0, y: 0 }) {
     newBodies.forEach(body => {
         Body.setVelocity(body, velocity);
         
+        // State for Plasma
+        body.plasmaTicks = 0;
+        body.originalFriction = body.friction;
+        
         // Aesthetic: give random color
-        body.render.fillStyle = `hsla(${hue}, 70%, 60%, 0.8)`;
+        const color = `hsla(${hue}, 70%, 60%, 0.8)`;
+        body.render.fillStyle = color;
+        body.originalColor = color;
         body.render.strokeStyle = `hsla(${hue}, 70%, 80%, 1)`;
         body.render.lineWidth = 2;
     });
@@ -242,6 +261,31 @@ function updateStars() {
         stars.style.backgroundPosition = `${-cameraOffset.x * 0.1}px ${-cameraOffset.y * 0.1}px`;
     }
 }
+
+// Collision handling for Plasma effect
+Events.on(engine, 'collisionStart', (event) => {
+    const pairs = event.pairs;
+    const threshold = 8; // Velocity threshold for plasma state
+
+    pairs.forEach(pair => {
+        const bodyA = pair.bodyA;
+        const bodyB = pair.bodyB;
+
+        // Calculate relative velocity
+        const relVel = Vector.magnitude(Vector.sub(bodyA.velocity, bodyB.velocity));
+
+        if (relVel > threshold) {
+            [bodyA, bodyB].forEach(b => {
+                b.plasmaTicks = 300; // ~5 seconds at 60fps
+                b.friction = 0; // "Liquid" behavior: no friction
+                b.frictionStatic = 0;
+                b.render.fillStyle = '#ff9100'; // Glowing Orange
+                b.render.shadowBlur = 15;
+                b.render.shadowColor = '#ff5e00';
+            });
+        }
+    });
+});
 
 // Input Handling
 window.addEventListener('keydown', (e) => {
