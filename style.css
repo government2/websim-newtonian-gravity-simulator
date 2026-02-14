@@ -134,9 +134,15 @@ button#reset-cam-btn:hover { background: rgba(100, 100, 255, 0.4); }
 /* Hide UI on mobile or make it more compact? For now let's keep it visible. */
 @media (max-width: 600px) {
     .control-panel {
-        width: 180px;
+        width: 200px;
         padding: 15px;
         top: 10px;
         left: 10px;
+    }
+    .shape-selector {
+        flex-wrap: wrap;
+    }
+    .shape-btn {
+        flex: 1 1 30%;
     }
 }

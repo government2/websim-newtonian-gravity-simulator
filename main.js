@@ -6,9 +6,35 @@ const { Engine, Render, Runner, Bodies, Composite, Body, Vector, Events } = Matt
 const config = {
     background: '#1a0b2e',
     spawnShapes: {
-        circle: (x, y, r) => Bodies.circle(x, y, r, { frictionAir: 0, restitution: 0.6, density: 0.001 * r }),
-        square: (x, y, s) => Bodies.rectangle(x, y, s * 2, s * 2, { frictionAir: 0, restitution: 0.6, density: 0.001 * s }),
-        triangle: (x, y, s) => Bodies.polygon(x, y, 3, s * 1.5, { frictionAir: 0, restitution: 0.6, density: 0.001 * s })
+        circle: (x, y, r) => [Bodies.circle(x, y, r, { frictionAir: 0, restitution: 0.6, density: 0.001 * r })],
+        square: (x, y, s) => [Bodies.rectangle(x, y, s * 2, s * 2, { frictionAir: 0, restitution: 0.6, density: 0.001 * s })],
+        triangle: (x, y, s) => [Bodies.polygon(x, y, 3, s * 1.5, { frictionAir: 0, restitution: 0.6, density: 0.001 * s })],
+        planet: (x, y) => {
+            const dots = [];
+            const count = 60;
+            const dotSize = 30;
+            for (let i = 0; i < count; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const dist = Math.sqrt(Math.random()) * dotSize * 4;
+                dots.push(Bodies.circle(x + Math.cos(angle) * dist, y + Math.sin(angle) * dist, dotSize, { 
+                    frictionAir: 0, restitution: 0.4, density: 0.05 
+                }));
+            }
+            return dots;
+        },
+        moon: (x, y) => {
+            const dots = [];
+            const count = 10;
+            const dotSize = 25;
+            for (let i = 0; i < count; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const dist = Math.sqrt(Math.random()) * dotSize * 2;
+                dots.push(Bodies.circle(x + Math.cos(angle) * dist, y + Math.sin(angle) * dist, dotSize, { 
+                    frictionAir: 0, restitution: 0.4, density: 0.05 
+                }));
+            }
+            return dots;
+        }
     }
 };
 
@@ -144,16 +170,19 @@ function updateView() {
 function spawnObject(worldPos, velocity = { x: 0, y: 0 }) {
     if (audioCtx.state === 'suspended') audioCtx.resume();
     
-    const body = config.spawnShapes[currentShape](worldPos.x, worldPos.y, spawnSize);
-    Body.setVelocity(body, velocity);
-    
-    // Aesthetic: give random color
+    const newBodies = config.spawnShapes[currentShape](worldPos.x, worldPos.y, spawnSize);
     const hue = Math.random() * 360;
-    body.render.fillStyle = `hsla(${hue}, 70%, 60%, 0.8)`;
-    body.render.strokeStyle = `hsla(${hue}, 70%, 80%, 1)`;
-    body.render.lineWidth = 2;
 
-    Composite.add(engine.world, body);
+    newBodies.forEach(body => {
+        Body.setVelocity(body, velocity);
+        
+        // Aesthetic: give random color
+        body.render.fillStyle = `hsla(${hue}, 70%, 60%, 0.8)`;
+        body.render.strokeStyle = `hsla(${hue}, 70%, 80%, 1)`;
+        body.render.lineWidth = 2;
+    });
+
+    Composite.add(engine.world, newBodies);
     
     if (Vector.magnitude(velocity) > 0.1) {
         playSound('launch', 0.4);
