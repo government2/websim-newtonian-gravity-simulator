@@ -62,6 +62,25 @@ const config = {
             // Surface (Rock/Brown)
             addLayer(30, 110, 130, '#4e342e', 0.12);
             return dots;
+        },
+        sun: (x, y) => {
+            const dots = [];
+            const count = 60;
+            const dotSize = 100;
+            for (let i = 0; i < count; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const dist = Math.sqrt(Math.random()) * dotSize * 3;
+                const body = Bodies.circle(x + Math.cos(angle) * dist, y + Math.sin(angle) * dist, dotSize, { 
+                    frictionAir: 0, friction: 0.1, restitution: 0.1, density: 0.5,
+                    label: 'sunPart'
+                });
+                body.render.fillStyle = '#ffcc00';
+                body.render.shadowBlur = 50;
+                body.render.shadowColor = '#ffae00';
+                body.isSun = true;
+                dots.push(body);
+            }
+            return dots;
         }
     }
 };
@@ -127,6 +146,7 @@ Render.run(render);
 Events.on(engine, 'beforeUpdate', () => {
     const bodies = Composite.allBodies(engine.world);
     const G = gConstant * 0.005; // Scaling factor for G
+    const sunParts = bodies.filter(b => b.isSun);
 
     for (let i = 0; i < bodies.length; i++) {
         const bA = bodies[i];
@@ -143,9 +163,38 @@ Events.on(engine, 'beforeUpdate', () => {
         // Handle Plasma State Decay
         if (bA.plasmaTicks > 0) {
             bA.plasmaTicks--;
-            if (bA.plasmaTicks === 0) {
+            if (bA.plasmaTicks === 0 && !bA.isSun) {
                 // Revert to solid properties
                 bA.friction = bA.originalFriction || 0.1;
+                bA.render.fillStyle = bA.originalColor;
+                bA.render.shadowBlur = 0;
+            }
+        }
+
+        // Sun Interaction Logic (Burning and Evaporation)
+        if (!bA.isSun && sunParts.length > 0) {
+            let closestSunDistSq = Infinity;
+            sunParts.forEach(sunPart => {
+                const distSq = Vector.magnitudeSquared(Vector.sub(bA.position, sunPart.position));
+                if (distSq < closestSunDistSq) closestSunDistSq = distSq;
+            });
+
+            const dist = Math.sqrt(closestSunDistSq);
+            if (dist < 150) {
+                // Evaporate
+                Composite.remove(engine.world, bA);
+                continue;
+            } else if (dist < 800) {
+                // Burn effect
+                const intensity = 1 - (dist - 150) / 650;
+                const r = Math.floor(255);
+                const g = Math.floor(200 * (1 - intensity));
+                const b = 0;
+                bA.render.fillStyle = `rgb(${r}, ${g}, ${b})`;
+                bA.render.shadowBlur = 10 * intensity;
+                bA.render.shadowColor = '#ff4500';
+            } else if (bA.plasmaTicks <= 0) {
+                // Restore if not plasma and not near sun anymore
                 bA.render.fillStyle = bA.originalColor;
                 bA.render.shadowBlur = 0;
             }
