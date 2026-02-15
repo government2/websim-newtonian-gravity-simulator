@@ -34,6 +34,34 @@ const config = {
                 }));
             }
             return dots;
+        },
+        realisticPlanet: (x, y) => {
+            const dots = [];
+            const dotSize = 15;
+            const addLayer = (count, radiusMin, radiusMax, color, density) => {
+                for (let i = 0; i < count; i++) {
+                    const angle = Math.random() * Math.PI * 2;
+                    const dist = radiusMin + Math.sqrt(Math.random()) * (radiusMax - radiusMin);
+                    const body = Bodies.circle(x + Math.cos(angle) * dist, y + Math.sin(angle) * dist, dotSize, {
+                        frictionAir: 0, friction: 0.3, restitution: 0.2, density: density,
+                        label: 'realisticPlanetPart'
+                    });
+                    body.render.fillStyle = color;
+                    body.originalColor = color;
+                    body.isRealisticPlanetPart = true;
+                    dots.push(body);
+                }
+            };
+            // Inner Core (Yellow)
+            addLayer(8, 0, 20, '#fff200', 0.2);
+            // Outer Core (Orange)
+            addLayer(12, 20, 45, '#ff9100', 0.15);
+            // Mantle (Brown Layers)
+            addLayer(20, 45, 80, '#795548', 0.1);
+            addLayer(25, 80, 110, '#5d4037', 0.1);
+            // Surface (Rock/Brown)
+            addLayer(30, 110, 130, '#4e342e', 0.12);
+            return dots;
         }
     }
 };
@@ -103,6 +131,15 @@ Events.on(engine, 'beforeUpdate', () => {
     for (let i = 0; i < bodies.length; i++) {
         const bA = bodies[i];
         
+        // Handle Particle Decays
+        if (bA.isSand) {
+            bA.sandTicks = (bA.sandTicks || 0) + 1;
+            if (bA.sandTicks > 600) { // Cleanup old sand
+                Composite.remove(engine.world, bA);
+                continue;
+            }
+        }
+
         // Handle Plasma State Decay
         if (bA.plasmaTicks > 0) {
             bA.plasmaTicks--;
@@ -262,27 +299,67 @@ function updateStars() {
     }
 }
 
-// Collision handling for Plasma effect
+// Collision handling for Plasma effect and Realistic Planet chipping
 Events.on(engine, 'collisionStart', (event) => {
     const pairs = event.pairs;
-    const threshold = 8; // Velocity threshold for plasma state
+    const plasmaThreshold = 8; 
+    const chipThreshold = 4;
 
     pairs.forEach(pair => {
         const bodyA = pair.bodyA;
         const bodyB = pair.bodyB;
 
-        // Calculate relative velocity
         const relVel = Vector.magnitude(Vector.sub(bodyA.velocity, bodyB.velocity));
 
-        if (relVel > threshold) {
+        // Plasma logic
+        if (relVel > plasmaThreshold) {
             [bodyA, bodyB].forEach(b => {
-                b.plasmaTicks = 300; // ~5 seconds at 60fps
-                b.friction = 0; // "Liquid" behavior: no friction
+                b.plasmaTicks = 300;
+                b.friction = 0;
                 b.frictionStatic = 0;
-                b.render.fillStyle = '#ff9100'; // Glowing Orange
+                b.render.fillStyle = '#ff9100';
                 b.render.shadowBlur = 15;
                 b.render.shadowColor = '#ff5e00';
             });
+        }
+
+        // Realistic Planet Chipping Logic
+        if (relVel > chipThreshold) {
+            const checkChip = (target, source) => {
+                if (target.isRealisticPlanetPart && !source.isSand) {
+                    // Spawn sand particles
+                    const collisionPoint = pair.collision.supports[0] || target.position;
+                    const normal = pair.collision.normal;
+                    const sandCount = Math.floor(relVel * 0.5) + 1;
+                    
+                    const sandParticles = [];
+                    for (let i = 0; i < Math.min(sandCount, 5); i++) {
+                        const spread = (Math.random() - 0.5) * 0.5;
+                        const forceMag = relVel * 0.2;
+                        const sand = Bodies.circle(
+                            collisionPoint.x + normal.x * 5, 
+                            collisionPoint.y + normal.y * 5, 
+                            3 + Math.random() * 4, 
+                            {
+                                frictionAir: 0.005,
+                                restitution: 0.1,
+                                density: 0.01,
+                                label: 'sand'
+                            }
+                        );
+                        sand.isSand = true;
+                        sand.render.fillStyle = target.originalColor || '#8d6e63';
+                        Body.setVelocity(sand, {
+                            x: (normal.x + spread) * forceMag + source.velocity.x * 0.2,
+                            y: (normal.y + spread) * forceMag + source.velocity.y * 0.2
+                        });
+                        sandParticles.push(sand);
+                    }
+                    Composite.add(engine.world, sandParticles);
+                }
+            };
+            checkChip(bodyA, bodyB);
+            checkChip(bodyB, bodyA);
         }
     });
 });
